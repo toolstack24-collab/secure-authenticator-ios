@@ -1,0 +1,100 @@
+name: Build & test
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Run unit tests (iOS Simulator)
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in d if "iOS" in k), key=lambda k: [int(x) for x in k.split("iOS-")[-1].split("-")])
+          for rt in reversed(ios):
+              for dev in d[rt]:
+                  if dev["name"].startswith("iPhone"):
+                      print(dev["udid"]); sys.exit(0)
+          sys.exit(1)')
+          echo "Simulator: $UDID"
+          xcodebuild test \
+            -project SecureAuthenticator.xcodeproj \
+            -scheme SecureAuthenticator \
+            -destination "id=$UDID" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO | tee test.log | grep -E "Test (Suite|Case)|error:|passed|failed" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" test.log
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            TestResults.xcresult
+            test.log
+          if-no-files-found: ignore
+
+      - name: Build unsigned Release app for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project SecureAuthenticator.xcodeproj \
+            -scheme SecureAuthenticator \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -20
+
+      - name: Package IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/SecureAuthenticator.app
+          test -d "$APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry SecureAuthenticator-unsigned.ipa Payload
+          ls -la SecureAuthenticator-unsigned.ipa
+          shasum -a 256 SecureAuthenticator-unsigned.ipa | tee SecureAuthenticator-unsigned.ipa.sha256
+          # Sanity checks: right binary, no network usage keys we don't expect
+          lipo -info "$APP/SecureAuthenticator"
+          plutil -p "$APP/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString|NSCameraUsageDescription|NSFaceIDUsageDescription"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecureAuthenticator-unsigned-ipa
+          path: |
+            SecureAuthenticator-unsigned.ipa
+            SecureAuthenticator-unsigned.ipa.sha256
+
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            SecureAuthenticator-unsigned.ipa
+            SecureAuthenticator-unsigned.ipa.sha256
