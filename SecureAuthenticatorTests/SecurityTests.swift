@@ -200,13 +200,3 @@ final class StorageTests: XCTestCase {
         XCTAssertNil(DuplicateDetector.find(issuer: "GitLab", accountName: "alice", secret: Data(repeating: 7, count: 20), in: repo))
     }
 }
-
-extension RepositoryError: Equatable {
-    static func == (l: RepositoryError, r: RepositoryError) -> Bool {
-        switch (l, r) {
-        case (.notFound, .notFound), (.corruptDatabase, .corruptDatabase): return true
-        case let (.newerSchema(a), .newerSchema(b)): return a == b
-        default: return false
-        }
-    }
-}

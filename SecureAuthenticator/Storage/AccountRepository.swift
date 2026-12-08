@@ -83,7 +83,7 @@ final class InMemoryDatabaseStorage: DatabaseStorage {
     func destroy() throws { data = nil }
 }
 
-enum RepositoryError: Error, LocalizedError {
+enum RepositoryError: Error, LocalizedError, Equatable {
     case notFound
     case corruptDatabase
     case newerSchema(Int)
