@@ -80,7 +80,7 @@ object WindowsNative {
                 Thread.sleep(20)
             }
             if (!opened) return@runCatching null
-            try {
+            val ok = try {
                 if (!u.EmptyClipboard()) return@runCatching null
                 val chars = text.toCharArray()
                 val bytes = (chars.size + 1) * 2L
@@ -95,10 +95,12 @@ object WindowsNative {
                 dword("CanUploadToCloudClipboard", 0)
                 val exclude = u.RegisterClipboardFormatW(com.sun.jna.WString("ExcludeClipboardContentFromMonitorProcessing"))
                 if (exclude != 0) globalWithBytes(1) { it.setByte(0, 0) }?.let { u.SetClipboardData(exclude, it) }
-                u.GetClipboardSequenceNumber()
+                true
             } finally {
                 u.CloseClipboard()
             }
+            // Read the sequence number only after closing: Windows advances it when the clipboard closes.
+            if (ok) u.GetClipboardSequenceNumber() else null
         }.getOrNull()
     }
 

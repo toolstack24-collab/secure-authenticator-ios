@@ -32,6 +32,15 @@ class WindowsNativeTest {
             assertEquals("123456", text)
             assertEquals(seq, WindowsNative.clipboardSequence())
             assertTrue(WindowsNative.clearClipboard())
+
+            // The app's own auto-clear must recognise its copy and empty the clipboard.
+            val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+            val clip = com.secureauth.authenticator.desktop.platform.SecureClipboard(scope)
+            clip.copy("654321", 0)
+            clip.clearIfOurs()
+            val after = runCatching { Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as String }.getOrDefault("")
+            assertEquals("", after)
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             assertTrue(WindowsNative.setCaptureProtection(frame, true))
             assertTrue(WindowsNative.setCaptureProtection(frame, false))
             assertTrue(AppPaths.dataDir.path.contains("SecureAuthenticator"))

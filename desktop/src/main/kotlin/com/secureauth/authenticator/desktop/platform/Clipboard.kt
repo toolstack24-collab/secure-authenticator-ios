@@ -37,12 +37,12 @@ class SecureClipboard(private val scope: CoroutineScope) {
     fun clearIfOurs() {
         val ours = lastCopied ?: return
         val seq = lastSequence
-        if (seq != null) {
-            if (WindowsNative.clipboardSequence() == seq) WindowsNative.clearClipboard()
-        } else {
-            val cb = Toolkit.getDefaultToolkit().systemClipboard
-            val current = runCatching { cb.getData(DataFlavor.stringFlavor) as? String }.getOrNull()
-            if (current == ours) cb.setContents(StringSelection(""), null)
+        val cb = Toolkit.getDefaultToolkit().systemClipboard
+        // Ours if nothing has changed the clipboard since, or if it still holds exactly our code.
+        val unchanged = seq != null && WindowsNative.clipboardSequence() == seq
+        val sameText = unchanged || runCatching { cb.getData(DataFlavor.stringFlavor) as? String }.getOrNull() == ours
+        if (unchanged || sameText) {
+            if (!(seq != null && WindowsNative.clearClipboard())) cb.setContents(StringSelection(""), null)
         }
         lastCopied = null
         lastSequence = null
