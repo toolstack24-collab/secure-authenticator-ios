@@ -1,0 +1,75 @@
+name: Desktop (Windows) build & test
+
+on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run tests (includes Windows clipboard and screen-capture tests)
+        run: ./gradlew test --no-daemon --stacktrace
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-test-reports
+          path: desktop/build/reports/tests/test
+          retention-days: 14
+
+      - name: Build installers (MSI and EXE) and portable app
+        run: ./gradlew packageMsi packageExe createDistributable --no-daemon --stacktrace
+
+      - name: Collect files
+        run: |
+          mkdir -p out
+          cp build/compose/binaries/main/msi/*.msi "out/SecureAuthenticator-1.0.0.msi"
+          cp build/compose/binaries/main/exe/*.exe "out/SecureAuthenticator-1.0.0-setup.exe"
+          (cd "build/compose/binaries/main/app" && 7z a -tzip "../../../../../out/SecureAuthenticator-1.0.0-portable.zip" "Secure Authenticator" > /dev/null)
+          cd out
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -la
+
+      - name: Smoke test the portable app starts
+        run: |
+          exe="build/compose/binaries/main/app/Secure Authenticator/Secure Authenticator.exe"
+          test -f "$exe"
+          mkdir -p "$RUNNER_TEMP/sa-data"
+          export JAVA_TOOL_OPTIONS="-Dsecureauth.dataDir=$RUNNER_TEMP/sa-data"
+          "$exe" &
+          pid=$!
+          sleep 25
+          if ! kill -0 $pid 2>/dev/null; then echo "App exited early"; exit 1; fi
+          echo "App is running after 25 seconds"
+          taskkill //F //IM "Secure Authenticator.exe" || true
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SecureAuthenticator-Windows
+          path: desktop/out/*
+          retention-days: 90

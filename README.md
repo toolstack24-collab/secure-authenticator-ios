@@ -81,3 +81,48 @@ Packages/CArgon2/   Argon2 reference implementation (Swift package)
 SecureAuthenticatorTests/
 .github/workflows/build.yml   CI: tests + unsigned IPA
 ```
+
+---
+
+# Secure Authenticator for Windows (`desktop/`)
+
+A native Windows desktop version built with Kotlin and Compose Multiplatform. It shares the
+code generator, backup format and design with the Android app, so `.sabackup` files move freely
+between Windows, Android and iPhone.
+
+## Features
+- 6- and 8-digit TOTP and HOTP codes (SHA-1, SHA-256, SHA-512), countdown rings, favorites, search, filters, sorting and custom order.
+- Add accounts by **scanning a QR code shown anywhere on screen**, opening a QR image file, pasting an `otpauth://` link, or typing the key. Duplicates are detected.
+- Encrypted backup and restore with a preview of what will be imported.
+- Dark, light and system themes; security score with suggestions.
+
+## Security design
+- **Encrypted vault:** all accounts live in `%APPDATA%\SecureAuthenticator\vault.sav`, encrypted with AES-256-GCM.
+  The key is derived from the master password with Argon2id (64 MiB, 3 passes) and only kept in memory while unlocked.
+- Saves are atomic (write, flush, rename), and the previous version is kept as `vault.sav.previous`.
+- Wrong passwords: 5 free attempts, then lockouts that double from 30 seconds up to 1 hour, surviving restarts.
+- Auto-lock after inactivity and when minimized; Ctrl+L locks immediately. Locking wipes keys and codes from memory.
+- Copied codes are excluded from Windows clipboard history (Win+V) and cloud clipboard sync, and are cleared after 30 seconds by default.
+- Screen-capture protection: the window shows as blank in screenshots, recordings and screen sharing (Windows 10 version 2004 or later).
+- No network access, no analytics, no telemetry.
+
+## Honest limitations
+- **A forgotten master password cannot be recovered.** Keep an encrypted backup.
+- Anyone who copies `vault.sav` can try to guess the master password offline; Argon2id makes this slow, but a strong password is what really protects it.
+- No Windows Hello unlock yet, and no webcam scanning (scan from the screen or an image instead).
+- The installer is not code-signed, so Windows SmartScreen shows "Windows protected your PC" on first run: click **More info → Run anyway**.
+
+## Install
+Download the `SecureAuthenticator-Windows` artifact from the latest **Desktop (Windows) build & test** run in GitHub Actions and unzip it:
+- `SecureAuthenticator-1.0.0.msi` — installer (per-user, no admin rights needed); adds Start-menu and desktop shortcuts.
+- `SecureAuthenticator-1.0.0-setup.exe` — the same installer as an .exe.
+- `SecureAuthenticator-1.0.0-portable.zip` — no install: unzip and run `Secure Authenticator.exe`.
+
+## Build from source
+Requires JDK 17 or later.
+```bash
+cd desktop
+./gradlew test          # unit tests
+./gradlew run           # start the app
+./gradlew packageMsi    # Windows installer (run on Windows)
+```
