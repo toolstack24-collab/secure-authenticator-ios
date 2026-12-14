@@ -61,6 +61,8 @@ class ScreenshotTest {
             }
             Thread.sleep(1200)
             Thread.sleep(2000) // let the "Account added" toast expire
+            // Render early in a 30-second window so codes aren't shown in the "about to expire" colour.
+            while ((System.currentTimeMillis() / 1000) % 30 !in 2..10) Thread.sleep(200)
             shot("02_accounts") { Shell(state, { it() }) }
             shot("03_accounts_light", dark = false) { Shell(state, { it() }) }
             shot("04_add") { Shell(state, { it() }, Screen.Add) }
